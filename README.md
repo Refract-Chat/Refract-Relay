@@ -62,7 +62,7 @@ docker compose down
 
 This runs the image CI publishes. To try a local change instead, `docker compose up -d --build` builds it from your checkout.
 
-GitHub Actions (`.github/workflows/ci.yml`) checks every pull request. A merge into `develop` publishes `:develop` (and `:develop-<commit>` for pinning one build); a `vX.Y.Z` tag on `main` publishes `:X.Y.Z`, `:X.Y` and `:latest`. The HTTPS proxy connects to `relay:8780` and must retain the authorization/signature headers, path and query string, and exact body bytes. `/api/v1` is intended for backend clients; mobile devices register with their chat backend.
+GitHub Actions checks every pull request (`.github/workflows/ci.yml`) and scans it for vulnerabilities (`security.yml`). A merge into `develop` publishes `:develop` once the checks pass. A GitHub Release tagged `vX.Y.Z` on `main` publishes `:X.Y.Z`, smoke-tests it, then moves `:X.Y` and `:latest` to it (`release.yml`). The HTTPS proxy connects to `relay:8780` and must retain the authorization/signature headers, path and query string, and exact body bytes. `/api/v1` is intended for backend clients; mobile devices register with their chat backend.
 
 `/healthz` checks process liveness. `/readyz` checks Redis and reports which providers are configured. `scripts/healthcheck.sh` uses curl with a four-second timeout; Docker runs it under Bash as the unprivileged `node` user. Provider configuration does not itself prove delivery credentials work.
 

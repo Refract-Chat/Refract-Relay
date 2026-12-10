@@ -35,9 +35,11 @@ Prettier: double quotes, semicolons, trailing commas, `printWidth: 120`, 2-space
 
 ## CI and releases
 
-GitHub Actions (`.github/workflows/ci.yml`). Branch flow: feature branch → PR → `develop` → PR → `main` → tag `vX.Y.Z`.
+GitHub Actions (`.github/workflows/`). Branch flow: feature branch → PR → `develop` → PR → `main` → GitHub Release with tag `vX.Y.Z`.
 
-- Pull requests run format and type checks, unit tests and the Redis integration tests.
-- A push to `develop` publishes `ghcr.io/refract-chat/refract-relay:develop` (and `:develop-<sha>`).
-- A `vX.Y.Z` tag on `main` publishes `:X.Y.Z`, `:X.Y` and `:latest`.
+- `ci.yml`: format and type checks, unit tests (including `scripts/release.test.mjs`) and the Redis integration tests, on every pull request. The publishing workflows call it, so nothing is pushed until it passes.
+- `develop.yml`: a push to `develop` publishes `ghcr.io/refract-chat/refract-relay:develop`, unversioned, for testing.
+- `release.yml`: a `vX.Y.Z` tag (checked by `scripts/release.sh`: on `main`, newer than every release) builds `:X.Y.Z`, smoke-tests it, then points `:X.Y` and `:latest` at it and adds the image to the GitHub Release's notes. The version comes from the tag, not `package.json`.
+- `security.yml`: CodeQL, OSV-Scanner and Trivy into code scanning, for PRs into and pushes to `main`/`develop`, weekly and on demand. Accepted Trivy findings, with reasons, go in `.trivyignore.yaml`.
+- Actions are pinned to commit SHAs with the version in a comment; Dependabot (`.github/dependabot.yml`) bumps them.
 - The Docker build context is this repository; the image is built only from what `.dockerignore` allows.
