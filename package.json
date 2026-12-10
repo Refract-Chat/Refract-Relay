@@ -1,0 +1,44 @@
+{
+  "name": "@refract-chat/push-relay",
+  "version": "1.1.0",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-or-later",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "start": "tsx watch --clear-screen=false src/index.ts",
+    "start:prod": "node dist/index.js",
+    "build": "tsc -p tsconfig.build.json",
+    "check:ts": "tsc --noEmit",
+    "test": "tsx --test tests/*.test.ts",
+    "test:redis": "tsx --test tests/*.integration.ts",
+    "issue_token": "node dist/cli.js issue-token",
+    "revoke_token": "node dist/cli.js revoke-token",
+    "list_tokens": "node dist/cli.js list-tokens",
+    "list_requests": "node dist/cli.js list-requests",
+    "approve_request": "node dist/cli.js approve-request",
+    "deny_request": "node dist/cli.js deny-request",
+    "test:push": "node dist/cli.js test-push",
+    "format:check": "prettier --check src tests scripts docs *.json *.md *.yaml",
+    "format:write": "prettier --write src tests scripts docs *.json *.md *.yaml",
+    "ready": "yarn format:write && yarn check:ts && yarn test && yarn build",
+    "ready:full": "yarn ready && TEST_REDIS_URL=${TEST_REDIS_URL:-redis://127.0.0.1:6670/1} yarn test:redis"
+  },
+  "dependencies": {
+    "@refract-chat/sdk": "1.19.5",
+    "dotenv": "^18.0.9",
+    "express": "^5.1.0",
+    "firebase-admin": "^14.5.0",
+    "jose": "^6.2.13",
+    "redis": "^6.3.0"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.0",
+    "@types/node": "^26.6.5",
+    "prettier": "^3.9.6",
+    "tsx": "^4.23.13",
+    "typescript": "~7.0.2"
+  }
+}

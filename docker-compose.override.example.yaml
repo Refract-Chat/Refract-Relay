@@ -1,0 +1,20 @@
+# Copy to docker-compose.override.yaml and adapt to your existing HTTPS proxy.
+# Compose reads it with docker-compose.yaml automatically; this stack does not depend on the chat backend.
+services:
+  relay:
+    networks:
+      - relay-net
+      - traefik-net
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=traefik-net"
+      - "traefik.http.services.refract_relay.loadbalancer.server.port=8780"
+
+      - "traefik.http.routers.refract_relay_https.rule=Host(`relay.example.org`)"
+      - "traefik.http.routers.refract_relay_https.entrypoints=https"
+      - "traefik.http.routers.refract_relay_https.tls.certResolver=letsencrypt"
+
+networks:
+  traefik-net:
+    external: true
+    name: traefik-net

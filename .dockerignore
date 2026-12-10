@@ -1,0 +1,11 @@
+# Explicitly include only the build inputs. Credentials never enter the build context.
+**
+!package.json
+!yarn.lock
+!tsconfig.json
+!tsconfig.build.json
+!src/
+!src/**
+!scripts/
+!scripts/healthcheck.sh
+!scripts/third-party-notices.mjs

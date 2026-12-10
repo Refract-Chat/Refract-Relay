@@ -1,0 +1,45 @@
+# Production relay, independent of the chat backend's Compose project and Redis.
+# HTTPS routing belongs in docker-compose.override.yaml; see docker-compose.override.example.yaml.
+# Local development uses docker-compose.dev.yaml instead.
+
+# Named here, not by COMPOSE_PROJECT_NAME in .env: that file is also the relay's environment and is read by
+# docker-compose.dev.yaml too, which the variable would rename.
+name: refract-relay-prod
+
+networks:
+  relay-net:
+
+services:
+  relay:
+    image: ghcr.io/refract-chat/refract-relay:${DOCKER_TAG:-latest}
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 8780
+      REDIS_URL: redis://relay_redis:6379/0
+    volumes:
+      # Provider keys are server credentials. JWT signing uses the secret in .env.
+      - ./credentials:/run/secrets:ro
+    depends_on:
+      relay_redis:
+        condition: service_healthy
+    networks:
+      - relay-net
+
+  relay_redis:
+    image: redis:8.6-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      # Persist client grants, quotas, replay state and receipts using a host bind mount.
+      - ./data/redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - relay-net

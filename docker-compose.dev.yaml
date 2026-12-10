@@ -1,0 +1,17 @@
+# Local development only: the relay's Redis, with the relay itself run on the host (`yarn start`).
+# Production is docker-compose.yaml.
+name: refract-relay
+
+services:
+  # Like the backend's dev Redis, nothing is mounted from the host: data stays with the container.
+  relay_redis:
+    image: redis:8.6-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - 6670:6379/tcp
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10

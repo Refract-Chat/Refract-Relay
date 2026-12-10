@@ -1,0 +1,15 @@
+node_modules/
+dist/
+.data/
+.env
+credentials/
+*.p8
+*.pem
+*.tsbuildinfo
+
+# a deployment's own settings and data (docker-compose.yaml)
+data/
+docker-compose.override.yaml
+
+# local test credentials (scripts/test-client.json)
+scripts/*.json
