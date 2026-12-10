@@ -1,18 +1,16 @@
 name: CI
 
-# Pull requests run the checks. A push to develop (a merged pull request) also publishes :develop, and a
-# vX.Y.Z tag on main publishes :X.Y.Z, :X.Y and :latest; nothing publishes until every check has passed.
+# The checks: on every pull request, and before anything is published (develop.yml and release.yml call this
+# workflow, so no image is pushed until every check has passed).
 on:
   pull_request:
-  push:
-    branches: [develop]
-    tags: ["v*.*.*"]
+  workflow_call:
 
-# A newer push to the same branch or pull request supersedes the run in progress, so an older develop
-# build never overwrites a newer one.
+# A new push to a pull request cancels its older run. A publish's checks are never cancelled here: develop.yml
+# supersedes its own runs.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -21,8 +19,8 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
       - run: npm install -g yarn@1.22.22
@@ -42,8 +40,8 @@ jobs:
     env:
       TEST_REDIS_URL: redis://127.0.0.1:6379/0
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
       - run: npm install -g yarn@1.22.22
@@ -51,46 +49,3 @@ jobs:
       # the CLI tests run the compiled CLI
       - run: yarn build
       - run: yarn test:redis
-
-  image:
-    if: github.event_name == 'push'
-    needs: [check, integration]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-      # :latest only ever comes from main: a tag on an unmerged commit stops here
-      - name: Check the tag is on main
-        if: startsWith(github.ref, 'refs/tags/')
-        run: |
-          git fetch --quiet origin main
-          git merge-base --is-ancestor "$GITHUB_SHA" origin/main ||
-            { echo "Tag $GITHUB_REF_NAME is not on main: merge develop into main, then tag there." >&2; exit 1; }
-      - uses: docker/setup-buildx-action@v4
-      - uses: docker/login-action@v4
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - id: meta
-        uses: docker/metadata-action@v6
-        with:
-          images: ghcr.io/refract-chat/refract-relay
-          # semver tags also get :latest (metadata-action's default for a release version)
-          tags: |
-            type=raw,value=develop,enable=${{ github.ref == 'refs/heads/develop' }}
-            type=sha,prefix=develop-,enable=${{ github.ref == 'refs/heads/develop' }}
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-      - uses: docker/build-push-action@v7
-        with:
-          context: .
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max

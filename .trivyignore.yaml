@@ -1,0 +1,16 @@
+# Trivy findings accepted for this repository (read by .github/workflows/security.yml).
+#
+# Each entry needs the finding's id and a statement saying why it is accepted. Narrow it with paths
+# where you can, and give it an expired_at date so it is looked at again rather than forgotten:
+#
+#   vulnerabilities:
+#     - id: CVE-2026-12345
+#       paths: ["yarn.lock"]
+#       statement: Only reachable through X, which we never call.
+#       expired_at: 2027-06-01
+#
+# Format: https://trivy.dev/latest/docs/configuration/filtering/ (".trivyignore.yaml")
+
+vulnerabilities: []
+misconfigurations: []
+secrets: []

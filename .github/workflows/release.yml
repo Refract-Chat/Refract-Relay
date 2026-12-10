@@ -1,0 +1,149 @@
+# Publish a release: publish a GitHub Release with a new tag vX.Y.Z on main, which pushes the tag
+# (pushing the tag alone works too). Apart from :develop (develop.yml), nothing else publishes an image.
+#
+#   meta      the tag must be vX.Y.Z, on main, and newer than every release (scripts/release.sh)
+#   checks    every check in ci.yml
+#   build     the image, pushed as :X.Y.Z
+#   publish   smoke-test that image, then point :X.Y and :latest at it
+#   release   add the image and the changes since the previous release to the GitHub Release's notes
+#             (or create the release, for a tag pushed alone)
+#
+# Each job starts only once the one before it has passed, so :X.Y and :latest never move to an image
+# that failed a check, a build or the smoke test. The image goes to this repository's package on the
+# GitHub Container Registry (ghcr.io/<owner>/<repo>, lowercased), pushed with the workflow's own
+# token: there are no secrets to set.
+name: Release
+
+on:
+  push:
+    tags: ["*"]
+
+permissions:
+  contents: read
+
+jobs:
+  meta:
+    name: release metadata
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      image: ${{ steps.meta.outputs.IMAGE }}
+      version: ${{ steps.meta.outputs.RELEASE_VERSION }}
+      previous: ${{ steps.meta.outputs.RELEASE_PREVIOUS }}
+      docker_tags: ${{ steps.meta.outputs.DOCKER_TAGS }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - id: meta
+        run: |
+          sh scripts/release.sh meta release.env
+          cat release.env >> "$GITHUB_OUTPUT"
+          echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" | tee -a "$GITHUB_OUTPUT"
+
+  checks:
+    needs: meta
+    uses: ./.github/workflows/ci.yml
+
+  build:
+    name: build image
+    needs: [meta, checks]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          pull: true
+          push: true
+          tags: ${{ needs.meta.outputs.image }}:${{ needs.meta.outputs.version }}
+          # source links the package to this repository on GitHub.
+          labels: |
+            org.opencontainers.image.version=${{ needs.meta.outputs.version }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  publish:
+    name: publish image
+    needs: [meta, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    # One publish at a time, and never cancelled part-way.
+    concurrency:
+      group: docker-publish
+      cancel-in-progress: false
+    env:
+      IMAGE: ${{ needs.meta.outputs.image }}
+      VERSION: ${{ needs.meta.outputs.version }}
+      DOCKER_TAGS: ${{ needs.meta.outputs.docker_tags }}
+    steps:
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      # Run the image that was just pushed before any moving tag points at it. Started with no config, the
+      # relay imports everything (Express, Redis, Firebase, the SDK) before it validates its settings, so
+      # reaching the RELAY_ISSUER error proves every runtime dependency made it into the production install.
+      - name: Smoke-test the image
+        run: |
+          image="$IMAGE:$VERSION"
+          docker pull "$image"
+          out=$(docker run --rm "$image" node dist/index.js 2>&1 || true)
+          echo "$out" | grep -q "Set RELAY_ISSUER" || { echo "unexpected startup output:" >&2; echo "$out" >&2; exit 1; }
+
+      # A retag, not a rebuild: :X.Y and :latest point at exactly the image that was tested.
+      - name: Point the moving tags at it
+        run: |
+          for tag in $(echo "$DOCKER_TAGS" | tr ',' ' '); do
+            docker buildx imagetools create --tag "$IMAGE:$tag" "$IMAGE:$VERSION"
+          done
+
+  release:
+    name: GitHub release
+    needs: [meta, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          IMAGE: ${{ needs.meta.outputs.image }}
+          VERSION: ${{ needs.meta.outputs.version }}
+          PREVIOUS: ${{ needs.meta.outputs.previous }}
+        run: |
+          # shellcheck disable=SC2016 # the backticks are markdown code spans, not command substitution
+          notes=$(printf 'Relay image: `%s:%s` (also `%s` and `latest`). Set `DOCKER_TAG` in .env to pull it.\n\nChanges since %s: %s/%s/compare/%s...%s\n' \
+            "$IMAGE" "$VERSION" "${VERSION%.*}" "$PREVIOUS" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$PREVIOUS" "$TAG")
+          # The release published on GitHub (which pushed the tag that started this run) keeps its title
+          # and notes: the image notes go below them, once, so a re-run changes nothing. A tag pushed
+          # alone has no release yet, so one is created.
+          if body=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body --jq .body 2>/dev/null); then
+            case "$body" in
+              *"$IMAGE:$VERSION"*) echo "release $TAG already names the image" ;;
+              *)
+                [ -z "$body" ] || notes=$(printf '%s\n\n%s' "$body" "$notes")
+                gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes "$notes"
+                ;;
+            esac
+          else
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$VERSION" --notes "$notes"
+          fi

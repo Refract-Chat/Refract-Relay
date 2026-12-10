@@ -12,7 +12,7 @@
     "start:prod": "node dist/index.js",
     "build": "tsc -p tsconfig.build.json",
     "check:ts": "tsc --noEmit",
-    "test": "tsx --test tests/*.test.ts",
+    "test": "tsx --test tests/*.test.ts scripts/release.test.mjs",
     "test:redis": "tsx --test tests/*.integration.ts",
     "issue_token": "node dist/cli.js issue-token",
     "revoke_token": "node dist/cli.js revoke-token",
